@@ -25,7 +25,7 @@ const corsOptions = {
     return callback(new Error(`Not allowed by CORS: ${origin}`));
   },
   credentials: true,
-  methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+  methods: 'GET,POST,OPTIONS',
   allowedHeaders: 'Content-Type,Authorization,X-Requested-With,Content-Length',
   optionsSuccessStatus: 204,
 };
@@ -36,13 +36,35 @@ app.options('*', cors(corsOptions));
 // Health check
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
-// Proxy any request under /api to OpenSearch
+// Only GET/POST /api/<allowed-index>/_search is forwarded; everything else is refused.
+// Indices are configurable via ALLOWED_INDICES (comma-separated), default "products".
+const ALLOWED_INDICES = new Set(
+  (process.env.ALLOWED_INDICES || 'products').split(',').map((s) => s.trim()).filter(Boolean)
+);
+
+function isAllowedSearch(method, url) {
+  if (method !== 'GET' && method !== 'POST') return false;
+  const pathname = url.split('?')[0]; // relative to /api mount
+  const m = /^\/([^/]+)\/_search\/?$/.exec(pathname);
+  if (!m) return false;
+  let index;
+  try { index = decodeURIComponent(m[1]); } catch { return false; }
+  return ALLOWED_INDICES.has(index);
+}
+
+app.use('/api', (req, res, next) => {
+  if (req.method === 'OPTIONS') return next();
+  if (isAllowedSearch(req.method, req.url)) return next();
+  return res.status(403).json({ error: 'Only GET/POST _search on allowed indices is permitted' });
+});
+
+// Proxy allowed search requests under /api to OpenSearch
 app.use(
   '/api',
   createProxyMiddleware({
     target: TARGET,
     changeOrigin: true,
-    ws: true,
+    ws: false,
     secure: false,
     xfwd: true,
     pathRewrite: {
@@ -66,7 +88,7 @@ app.use(
         proxyRes.headers['Vary'] = 'Origin';
       }
       proxyRes.headers['Access-Control-Allow-Credentials'] = 'true';
-      proxyRes.headers['Access-Control-Allow-Methods'] = 'OPTIONS,HEAD,GET,POST,PUT,DELETE';
+      proxyRes.headers['Access-Control-Allow-Methods'] = 'OPTIONS,GET,POST';
       proxyRes.headers['Access-Control-Allow-Headers'] = 'X-Requested-With,Content-Type,Content-Length,Authorization';
     },
     logLevel: 'debug',
