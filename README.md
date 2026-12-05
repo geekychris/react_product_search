@@ -178,7 +178,7 @@ The application communicates with OpenSearch using these endpoints:
 Runs the React app in development mode. Open [http://localhost:3000](http://localhost:3000) to view it.
 
 ### `npm run server`
-Starts the Express proxy server on port 4000 for API communication with OpenSearch.
+Starts the Express proxy server on port 4000 for API communication with OpenSearch. Only `GET`/`POST /api/<index>/_search` is forwarded (default index: `products`; override with `ALLOWED_INDICES=a,b`). Every other method/path (DELETE, PUT, `_cluster`, `_cat`, ...) gets a 403. Test: `node --test server/proxy.test.js`.
 
 ### `npm run build`
 Builds the app for production to the `build` folder with optimizations.
